@@ -112,6 +112,9 @@ summary{color:var(--green);cursor:pointer;font-weight:600}
 #ai-result{min-height:260px;white-space:pre-wrap}
 dialog{padding:24px;width:min(510px,calc(100% - 28px));max-height:90dvh;background:var(--card);border:1px solid var(--line);border-radius:15px;color:var(--ink)}
 dialog::backdrop{background:#26342870}
+dialog:has(.polish-preview){width:min(960px,calc(100% - 28px))}
+.polish-preview textarea{min-height:180px;height:36vh}
+.polish-notes{white-space:pre-line}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #notice{position:fixed;z-index:5;bottom:16px;right:16px;max-width:min(450px,calc(100vw - 32px));padding:12px 18px;color:white;background:var(--green-dark);border-radius:9px;line-height:1.5;white-space:pre-line}
 #notice:empty{display:none}

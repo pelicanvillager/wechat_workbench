@@ -282,7 +282,10 @@ function publishPage() {
 function editorPage(item) {
   const path = encodeURIComponent(item.id);
   const hasBody = Boolean(item.body);
+  const canGenerate = item.status !== '已发表';
   const bodyImages = item.images.filter(image => image.url !== item.cover);
+  const imageStyles = item.image_styles || {};
+  const suggestedStyle = imageStyles[item.suggested_style];
   const choices = [['title', '标题'], ['author', '作者'], ['summary', '摘要'], ['tags', '标签']];
   main.innerHTML = '<p class="date"><a href="#articles">← 文章库</a>　' + escape(item.date) + '</p>' +
     '<header class="page-head"><div><h1 class="editor-title">' + escape(item.title) + '</h1><div class="sub">' +
@@ -297,8 +300,9 @@ function editorPage(item) {
     '<details><summary>来源与事实核对</summary><label>来源记录<textarea id="sources" rows="5" placeholder="书名、版本、页码或核对链接。">' +
     escape(item.sources) + '</textarea></label></details></section>' +
     '<section class="panel"><h2>创作助手</h2><label>补充真实素材或本次写作方向<textarea id="direction" maxlength="6000"></textarea></label>' +
-    '<div class="actions"><button id="copy-task">复制创作任务</button></div>' +
-    '<p class="small hot-info">生成后自动保存标题、摘要、标签和正文，并生成直接粘贴版。调用时会向 AI 模型 提交本稿、素材和近期标题。</p>' +
+    '<div class="actions"><button id="copy-task">复制创作任务</button>' +
+    (canGenerate && hasBody ? '<button id="polish">润色正文</button>' : '') + '</div>' +
+    '<p class="small hot-info">生成后自动保存标题、摘要、标签和正文，并生成直接粘贴版。调用时会向已配置的写作工具提交本稿、素材和近期标题。</p>' +
     '<label id="ai-label" hidden>创作记录<textarea id="ai-result" readonly></textarea></label></section></div>' +
     '<div class="stack"><section class="panel"><div class="panel-head"><h2>正文预览</h2><span class="small">最近保存版本</span></div>' +
     '<div id="article-preview" class="preview-article">' + (hasBody ? item.preview : '<p class="empty">保存正文后显示预览。</p>') + '</div>' +
@@ -317,7 +321,10 @@ function editorPage(item) {
     (item.cover ? '<img class="cover-square" src="' + escape(item.cover) + '" alt="方形裁切预览">' : '') +
     '</div></div></div>' +
     '<p class="small hot-info">裁切示意，正式效果以微信后台手机预览为准。</p>' +
-    (item.status !== '已发表' && hasBody ? '<div class="actions"><button id="auto-illustrate" class="primary">自动配图并插入</button></div>' +
+    (canGenerate && suggestedStyle ? '<label>配图风格<select id="image-style"><option value="auto">自动 · ' +
+      escape(suggestedStyle) + '</option>' + Object.entries(imageStyles).map(([key, label]) =>
+      '<option value="' + escape(key) + '">' + escape(label) + '</option>').join('') + '</select></label>' : '') +
+    (canGenerate && hasBody ? '<div class="actions"><button id="auto-illustrate" class="primary">自动配图并插入</button></div>' +
       '<p class="small">Codex 阅读正文，选位置、配图、写图注并更新直接粘贴版。通常需要几分钟。</p>' : '') +
     (item.status !== '已发表' ? '<div class="actions"><button class="primary" data-generate="cover">生成封面</button><button data-generate="body">生成正文图</button></div>' : '') +
     '<div class="actions"><button data-image="cover">' + (item.cover ? '更换封面' : '添加封面') + '</button><button data-image="body">添加正文图</button></div>' +
@@ -329,7 +336,7 @@ function editorPage(item) {
     '<details><summary>编辑检查</summary><ul class="editor-review">' +
     '<li>开头尽早交代具体场景和读者要解决的问题。</li>' +
     '<li>标题提到的判断或做法在正文中有材料、有解释。</li>' +
-    '<li>至少有一段值得保存或转给别人，可以是一句判断、一个例子或一个动作。</li>' +
+    '<li>读一遍正文，删去万能开头、重复解释和硬拔高的结尾，留下自己的细节和判断。</li>' +
     '<li>核对事实、引文和图源，检查手机首屏与封面裁切。</li>' +
     '</ul></details><div class="actions" style="margin-top:12px">' +
     (item.status !== '已发表' ? '<button id="queue">' + (item.status === '待审核' ? '退回写作' : '标记待审核') + '</button>' : '') +
@@ -411,7 +418,25 @@ function editorPage(item) {
     try { await navigator.clipboard.writeText(text); notice('已复制，可粘贴到 AI 模型'); }
     catch { get('ai-result').select(); notice('已选择创作任务，按 Command+C 复制'); }
   });
-  get('draft-ai').onclick = () => busy(get('draft-ai'), 'AI 模型 写作中…', async () => {
+  const polish = get('polish');
+  if (polish) polish.onclick = () => busy(polish, '正文润色中…', async () => {
+    requireSaved();
+    const {body, notes} = await request('/api/polish', {id: item.id, rev: item.rev});
+    if (get('polish') !== polish || dialog.open) return;
+    requireSaved();
+    modal('<h2>对照润色稿</h2>' +
+      (notes ? '<p class="polish-notes small">' + escape(notes) + '</p>' : '') +
+      '<div class="field-pair polish-preview">' +
+      '<label>原稿<textarea rows="15" readonly>' + escape(item.body) + '</textarea></label>' +
+      '<label>润色稿<textarea rows="15" readonly>' + escape(body) + '</textarea></label></div>' +
+      '<p class="small">可将润色稿填入编辑区，确认后再保存。</p>', '采用润色稿', async () => {
+      requireSaved();
+      get('body').value = body;
+      markDirty();
+      notice('润色稿已填入编辑区，确认后点击保存稿件');
+    });
+  });
+  get('draft-ai').onclick = () => busy(get('draft-ai'), 'AI 模型写作中…', async () => {
     requireSaved();
     if (item.body && !window.confirm('当前稿件已有正文。保留旧版并生成新稿？')) return;
     const direction = get('direction').value;
@@ -444,7 +469,9 @@ function editorPage(item) {
   };
   document.querySelectorAll('[data-insert]').forEach(button => { button.onclick = () => insert(button.dataset.insert); });
   const autoIllustrate = get('auto-illustrate');
+  const imageStyle = () => get('image-style')?.value || 'auto';
   if (autoIllustrate) autoIllustrate.onclick = () => busy(autoIllustrate, '正在配图并插入…', async () => {
+    const style = imageStyle();
     const locked = fields.map(get);
     locked.forEach(input => { input.readOnly = true; });
     let result;
@@ -452,27 +479,29 @@ function editorPage(item) {
     try {
       const saved = dirty ? await saveEditor() : item;
       savedDraft = saved !== item;
-      result = await request('/api/image/auto', {id: item.id, rev: saved.rev});
+      result = await request('/api/image/auto', {id: item.id, rev: saved.rev, style});
     } finally {
       locked.forEach(input => { input.readOnly = false; });
       if (get('auto-illustrate') === autoIllustrate && (result || savedDraft)) await refreshEditor();
       else if (result && !dirty) await refreshEditor();
     }
-    notice(result.count ? '已插入 ' + result.count + ' 张正文图及图注，直接粘贴版已更新' : '正文已有足量配图，直接粘贴版已更新');
+    notice(result.count ? '已插入 ' + result.count + ' 张' + result.style + '风格的正文图，直接粘贴版已更新' : '正文已有足量配图，直接粘贴版已更新');
   });
   main.querySelectorAll('[data-generate]').forEach(button => {
     button.onclick = () => {
       if (dirty) return notice('请先保存稿件。');
       const kind = button.dataset.generate;
+      const style = imageStyle();
       const isCover = kind === 'cover';
       const replacesCover = isCover && Boolean(item.cover);
       modal('<h2>' + button.textContent + '</h2>' +
         '<label>画面说明<textarea name="scene" rows="3" maxlength="600" placeholder="可留空。也可以写明要画的场景、构图或正文段落。"></textarea></label>' +
         (replacesCover ? '<p class="small">新图将设为当前封面，原图保留在文章目录。</p>' : '') +
-        '<p class="small">Codex 使用标题、摘要和画面说明生成一张插画，保存到本文图片目录。通常需要几分钟。</p>',
+        '<p class="small">配图风格为' + escape(style === 'auto' ? '自动选择' : imageStyles[style]) +
+        '。生成后保存到本篇文章的图片目录。</p>',
         replacesCover ? '生成并更换封面' : '开始生成', async form => {
           requireSaved();
-          await request('/api/image/generate', {id: item.id, rev: item.rev, kind, scene: form.scene, replace: replacesCover});
+          await request('/api/image/generate', {id: item.id, rev: item.rev, kind, scene: form.scene, replace: replacesCover, style});
           await refreshEditor();
           notice(isCover ? '已生成并设置封面' : '正文图已保存。将光标放到正文对应位置，再点击图片插入。');
         });
